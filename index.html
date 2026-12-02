@@ -30,6 +30,12 @@
           <a class="nav-link" href="#transactions">
             <span class="nav-icon" aria-hidden="true">↗</span> 取引履歴
           </a>
+          <a class="nav-link" href="#system-design">
+            <span class="nav-icon" aria-hidden="true">⌘</span> システム概要
+          </a>
+          <a class="nav-link" href="#data-design">
+            <span class="nav-icon" aria-hidden="true">▦</span> DB設計
+          </a>
         </nav>
 
         <div class="sidebar-bottom">
@@ -41,7 +47,7 @@
           <div class="profile">
             <div class="avatar" aria-hidden="true">佐</div>
             <div>
-              <p class="profile-name">佐藤 美咲</p>
+              <p class="profile-name" id="profile-name">読み込み中</p>
               <p class="profile-caption">個人のお客さま</p>
             </div>
             <span class="profile-menu" aria-hidden="true">···</span>
@@ -53,7 +59,7 @@
         <header class="topbar">
           <div class="breadcrumb">マイページ <span>/</span> ダッシュボード</div>
           <div class="topbar-right">
-            <span class="demo-pill"><span></span> デモ環境</span>
+            <span class="demo-pill"><span></span> 学習用・ローカルDB</span>
             <button class="icon-button notification-button" type="button" aria-label="お知らせ">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>
               <i></i>
@@ -65,10 +71,12 @@
           <section class="welcome-row">
             <div>
               <p class="eyebrow"><span class="date-dot"></span> あなたの今日の口座状況</p>
-              <h1>おかえりなさい、佐藤さん <span class="wave" aria-hidden="true">✳</span></h1>
-              <p class="welcome-subtitle">口座の状況をいつでも、ひと目で。</p>
+              <h1>おかえりなさい、<span id="welcome-name">—</span>さん <span class="wave" aria-hidden="true">✳</span></h1>
+              <p class="welcome-subtitle">預金口座・入出金・口座間振替を確認できます。</p>
             </div>
             <div class="welcome-actions">
+              <button class="secondary-button" id="open-account" type="button">＋ 口座を開設</button>
+              <button class="secondary-button" id="open-transfer" type="button">口座間振替</button>
               <button class="secondary-button" id="open-withdrawal" type="button">出金する</button>
               <button class="primary-button" id="open-deposit" type="button">
                 <span aria-hidden="true">＋</span> 入金する
@@ -79,11 +87,11 @@
           <section class="summary-grid" aria-label="口座サマリー">
             <article class="summary-card balance-card">
               <div class="summary-heading">
-                <span>総預金残高</span>
+                <span>円預金残高</span>
                 <span class="summary-icon green-icon" aria-hidden="true">¥</span>
               </div>
               <p class="summary-value" id="total-balance">—</p>
-              <div class="summary-foot"><span class="tiny-status"></span> すべての口座の合計</div>
+              <div class="summary-foot"><span class="tiny-status"></span> 円建て口座の合計</div>
               <span class="balance-decoration" aria-hidden="true"></span>
             </article>
             <article class="summary-card">
@@ -92,7 +100,7 @@
                 <span class="summary-icon lilac-icon" aria-hidden="true">▤</span>
               </div>
               <p class="summary-value" id="account-count">—<small> 口座</small></p>
-              <div class="summary-foot">普通預金・定期預金</div>
+              <div class="summary-foot">普通・定期・当座・外貨</div>
             </article>
             <article class="summary-card">
               <div class="summary-heading">
@@ -100,7 +108,15 @@
                 <span class="summary-icon peach-icon" aria-hidden="true">↙</span>
               </div>
               <p class="summary-value" id="monthly-deposits">—</p>
-              <div class="summary-foot"><span class="positive-text">入金</span> の合計額</div>
+              <div class="summary-foot"><span class="positive-text">入金・振替受入</span> の合計</div>
+            </article>
+            <article class="summary-card">
+              <div class="summary-heading">
+                <span>外貨預金残高</span>
+                <span class="summary-icon blue-icon" aria-hidden="true">$</span>
+              </div>
+              <p class="summary-value" id="foreign-balance">—</p>
+              <div class="summary-foot">米ドル・為替換算前</div>
             </article>
           </section>
 
@@ -110,7 +126,7 @@
                 <p class="eyebrow">YOUR ACCOUNTS</p>
                 <h2>マイ口座</h2>
               </div>
-              <button class="text-button" type="button" id="view-accounts">すべての口座 <span aria-hidden="true">→</span></button>
+              <button class="text-button" type="button" id="view-accounts">口座を確認 <span aria-hidden="true">→</span></button>
             </div>
             <div class="account-grid" id="account-list"></div>
           </section>
@@ -135,6 +151,7 @@
                 <span>口座</span>
                 <span>日付</span>
                 <span class="amount-heading">金額</span>
+                <span class="amount-heading">取引後残高</span>
               </div>
               <div id="transaction-list" class="transaction-list"></div>
               <div class="empty-state" id="empty-state" hidden>
@@ -145,9 +162,129 @@
             </div>
           </section>
 
+          <section class="learning-section" id="system-design">
+            <div class="section-heading">
+              <div><p class="eyebrow">BANKING SYSTEM</p><h2>銀行システムの全体像</h2></div>
+            </div>
+            <p class="section-intro">銀行口座はお金を預け、動かすための基本の器です。銀行のシステムは、正確な元帳を中心に、顧客接点・分析・外部決済を連携させます。</p>
+            <div class="architecture-flow" aria-label="銀行システム構成">
+              <article class="architecture-card core-card"><span class="architecture-index">01 / CORE</span><h3>勘定系</h3><p>預金・為替・融資の元帳を管理し、取引と残高を確定する銀行の心臓部。</p><span class="architecture-tag">残高の正</span></article>
+              <article class="architecture-card"><span class="architecture-index">02 / DATA</span><h3>情報系</h3><p>勘定系データを集計・分析し、顧客管理、リスク管理、経営報告に活用。</p></article>
+              <article class="architecture-card"><span class="architecture-index">03 / CHANNEL</span><h3>チャネル系</h3><p>ATM、スマホアプリ、インターネットバンキング、窓口端末など顧客との接点。</p></article>
+              <article class="architecture-card"><span class="architecture-index">04 / EXTERNAL</span><h3>対外接続系</h3><p>全銀システム、日銀ネット、CAFISなど、他行・外部機関との接続を担う。</p></article>
+            </div>
+
+            <div class="subsection-heading"><span>勘定系の主な業務</span><small>ACCOUNTING CORE</small></div>
+            <div class="three-column-grid">
+              <article class="info-card"><span class="mini-icon">¥</span><h3>預金系</h3><p>口座開設、入出金、残高、利息計算など預金元帳そのものを管理。</p></article>
+              <article class="info-card"><span class="mini-icon">↗</span><h3>為替系</h3><p>他行あて振込や口座振替を送受信し、着金や資金決済を確定。</p></article>
+              <article class="info-card"><span class="mini-icon">▤</span><h3>融資系</h3><p>貸出実行、返済、利息、延滞など、ローン残高と契約条件を管理。</p></article>
+            </div>
+            <div class="notice-strip"><strong>勘定系に求められること</strong><span>取引を失わない・二重処理しない・残高と明細を一致させる。実システムでは冗長化、監視、バックアップ、災害対策を組み合わせ、高可用性を実現します。</span></div>
+
+            <div class="subsection-heading"><span>口座の種類と金融機関</span><small>PRODUCTS & INSTITUTIONS</small></div>
+            <div class="four-column-grid">
+              <article class="info-card type-card"><span class="type-number">01</span><h3>普通預金</h3><p>いつでも入出金でき、給与振込や引き落としの中心になる口座。</p></article>
+              <article class="info-card type-card"><span class="type-number">02</span><h3>定期預金</h3><p>一定期間預け入れる商品。中途解約や適用金利の条件に注意。</p></article>
+              <article class="info-card type-card"><span class="type-number">03</span><h3>当座預金</h3><p>事業者向けの決済口座。利息は付かず、小切手・手形についてはスライド記載の2026年度末廃止予定も確認。</p></article>
+              <article class="info-card type-card"><span class="type-number">04</span><h3>外貨預金</h3><p>米ドルなど外貨で預ける商品。為替変動による元本割れに注意。</p></article>
+            </div>
+            <p class="institution-note"><strong>金融機関の例</strong> 都市銀行・地方銀行（第一／第二）・ネット銀行・信託銀行・信用金庫・信用組合。銀行間為替は全銀システム等を介し、決済は日銀当座預金等を通じて行われます。</p>
+
+            <div class="subsection-heading"><span>システム化方式の比較</span><small>IMPLEMENTATION APPROACHES</small></div>
+            <div class="four-column-grid">
+              <article class="approach-card"><h3>自行開発型</h3><p>自行仕様で構築。柔軟性が高い一方、開発・保守負担が大きい。</p></article>
+              <article class="approach-card"><h3>共同利用型</h3><p>複数行が同一システムを利用しコストを分担。地銀などで採用例。</p></article>
+              <article class="approach-card"><h3>パッケージ導入</h3><p>既製製品を採用し差分を開発。標準化と導入期間の短縮を狙う。</p></article>
+              <article class="approach-card"><h3>クラウド／BaaS</h3><p>クラウド上のサービスやAPIを利用。拡張性と運用責任の整理が必要。</p></article>
+            </div>
+
+            <div class="subsection-heading"><span>刷新・移行の進め方</span><small>MIGRATION</small></div>
+            <div class="timeline-grid">
+              <article><span>01</span><h3>現行分析</h3><p>資産・データを棚卸しし、業務要件を再定義。</p></article>
+              <article><span>02</span><h3>方式選定</h3><p>一括か段階移行かを費用・リスクで判断。</p></article>
+              <article><span>03</span><h3>並行稼働</h3><p>新旧へ同じ取引を流し、残高・件数を照合。</p></article>
+              <article><span>04</span><h3>本番切替</h3><p>休日移行、切戻し手順、移行後照合を準備。</p></article>
+            </div>
+
+            <div class="subsection-heading"><span>最新動向</span><small>MODERNIZATION</small></div>
+            <div class="four-column-grid">
+              <article class="info-card"><h3>クラウドネイティブ化</h3><p>オープン系・クラウドへ移行し、可用性と俊敏性を両立。</p></article>
+              <article class="info-card"><h3>疎結合アーキテクチャ</h3><p>機能を独立させ、個別に改修・リリースしやすくする。</p></article>
+              <article class="info-card"><h3>オープンAPI・BaaS</h3><p>銀行機能をAPIで提供し、他業種サービスと連携。</p></article>
+              <article class="info-card"><h3>24/365・AI活用</h3><p>即時処理を広げ、運用監視や不正検知にAIを活用。</p></article>
+            </div>
+
+            <div class="subsection-heading"><span>勘定系の一日（オンラインとバッチ）</span><small>DAILY CYCLE</small></div>
+            <div class="daily-cycle">
+              <article><span>01</span><h3>取引受付</h3><p>ATM・アプリ・窓口からオンラインで受け付ける。</p></article>
+              <article><span>02</span><h3>残高更新</h3><p>残高と明細を一体で更新し、取引を確定。</p></article>
+              <article><span>03</span><h3>夜間バッチ</h3><p>利息計算、口座振替、決済データなどを処理。</p><button class="text-button batch-button" id="run-batch" type="button">デモ日次締めを実行 →</button></article>
+              <article><span>04</span><h3>日次確定</h3><p>勘定を締め、情報系・帳票へデータ連携。</p></article>
+            </div>
+            <p class="scope-note">※ このページは課題内容を整理した学習用の説明です。実際の制度・金利・接続仕様は金融機関や時点により異なります。</p>
+          </section>
+
+          <section class="learning-section" id="data-design">
+            <div class="section-heading">
+              <div><p class="eyebrow">DATA MODEL</p><h2>勘定系データベース設計</h2></div>
+              <a class="text-button schema-link" href="/schema.sql" download>schema.sql <span aria-hidden="true">↓</span></a>
+            </div>
+            <p class="section-intro">このデモでは顧客・口座・商品金利・取引ヘッダー・取引明細をSQLiteで管理します。ブラウザーの表示用状態ではなく、サーバー側DBを残高の正として扱います。</p>
+            <div class="erd" aria-label="テーブル間の関係">
+              <article class="erd-entity"><span>MASTER</span><h3>顧客マスタ</h3><p>PK 顧客番号</p><p>氏名・住所・本人確認</p></article>
+              <span class="erd-link"><b>1</b><i></i><b>N</b></span>
+              <article class="erd-entity"><span>MASTER</span><h3>口座マスタ</h3><p>PK 店番＋科目＋口座番号</p><p>FK 顧客番号・商品金利</p></article>
+              <span class="erd-link"><b>1</b><i></i><b>N</b></span>
+              <article class="erd-entity"><span>LEDGER</span><h3>取引明細</h3><p>FK 口座複合キー</p><p>金額・方向・取引後残高</p></article>
+              <span class="erd-link"><b>N</b><i></i><b>1</b></span>
+              <article class="erd-entity"><span>HEADER</span><h3>取引ヘッダー</h3><p>PK 取引ID</p><p>冪等キー・摘要・日時</p></article>
+            </div>
+            <div class="two-column-grid">
+              <article class="design-card">
+                <p class="eyebrow">CUSTOMER MASTER</p><h3>顧客マスタのカラム</h3>
+                <div class="schema-table">
+                  <div class="schema-row schema-head"><span>カラム</span><span>型（例）</span><span>説明</span></div>
+                  <div class="schema-row"><span>顧客番号</span><span>CHAR(8)</span><span>主キー</span></div>
+                  <div class="schema-row"><span>氏名／カナ</span><span>VARCHAR(60)</span><span>漢字・アルファベット／カナ</span></div>
+                  <div class="schema-row"><span>性別・生年月日</span><span>CHAR(1) / DATE</span><span>区分・西暦</span></div>
+                  <div class="schema-row"><span>郵便番号・住所</span><span>VARCHAR(7/80)</span><span>郵送先</span></div>
+                  <div class="schema-row"><span>電話・メール</span><span>VARCHAR(20/40)</span><span>連絡・通知先</span></div>
+                  <div class="schema-row"><span>本人確認済</span><span>BOOLEAN相当</span><span>確認状態を管理</span></div>
+                </div>
+              </article>
+              <article class="design-card">
+                <p class="eyebrow">LEDGER INTEGRITY</p><h3>整合性・履歴・性能</h3>
+                <ul class="design-list">
+                  <li><strong>複合キー：</strong>店番・科目・口座番号で口座を一意に識別。</li>
+                  <li><strong>原子的更新：</strong>残高更新と明細追加を同一DBトランザクションで処理。</li>
+                  <li><strong>二重処理防止：</strong>冪等キーに一意制約を設定。同じ要求の再送は重複計上しない。</li>
+                  <li><strong>取引後残高：</strong>明細に更新後残高を保存し、残高と突合できるようにする。</li>
+                  <li><strong>履歴保持：</strong>明細を追記型で保存。金利は適用開始日・終了日を持つ。</li>
+                  <li><strong>排他・性能：</strong>更新時のバージョン確認、日付・口座インデックスを利用。大規模化時は期間・店番分割や履歴退避を検討。</li>
+                </ul>
+              </article>
+            </div>
+            <div class="customer-detail-card">
+              <div><p class="eyebrow">DEMO CUSTOMER RECORD</p><h3>登録顧客（サンプルデータ）</h3></div>
+              <dl class="customer-fields">
+                <div><dt>顧客番号</dt><dd id="customer-number">—</dd></div>
+                <div><dt>氏名</dt><dd id="customer-full-name">—</dd></div>
+                <div><dt>氏名カナ</dt><dd id="customer-kana">—</dd></div>
+                <div><dt>生年月日</dt><dd id="customer-birth">—</dd></div>
+                <div><dt>郵便番号</dt><dd id="customer-postal">—</dd></div>
+                <div><dt>住所</dt><dd id="customer-address">—</dd></div>
+                <div><dt>電話番号</dt><dd id="customer-phone">—</dd></div>
+                <div><dt>メール</dt><dd id="customer-email">—</dd></div>
+              </dl>
+              <p class="scope-note">※ 個人情報はサンプル値です。本人確認情報の画像など機微データは保存しません。</p>
+            </div>
+            <div class="notice-strip"><strong>データの流れ</strong><span>顧客を特定 → 口座・商品条件を確認 → 残高を更新 → 同一トランザクション内で明細を記録 → 日次確定後に為替・融資・情報系・帳票へ連携。</span></div>
+          </section>
+
           <footer class="page-footer">
-            <span>mizu. bank <span aria-hidden="true">·</span> 口座管理デモ</span>
-            <span>このアプリは学習・検証用です。実際の金融取引には使用できません。</span>
+            <span>mizu. bank <span aria-hidden="true">·</span> 勘定系学習デモ</span>
+            <span>実際の金融機関・決済網には接続されません。実口座・実資金には使用できません。</span>
           </footer>
         </div>
       </main>
@@ -163,18 +300,46 @@
         <h2 id="dialog-title">入金する</h2>
         <p class="dialog-description" id="dialog-description">デモ口座に入金を記録します。</p>
 
-        <label class="field-label" for="transaction-account">入出金する口座</label>
+        <label class="field-label" id="source-account-label" for="transaction-account">入出金する口座</label>
         <select id="transaction-account" required></select>
+
+        <div class="field-group" id="transfer-target-group" hidden>
+          <label class="field-label" for="transfer-target">振替先の口座</label>
+          <select id="transfer-target"></select>
+        </div>
 
         <label class="field-label amount-label" for="transaction-amount">金額</label>
         <div class="amount-input-wrap">
           <span>¥</span>
           <input id="transaction-amount" type="number" min="1" step="1" inputmode="numeric" placeholder="0" required />
         </div>
+          <label class="field-label" for="transaction-memo">摘要（任意）</label>
+          <input class="text-input" id="transaction-memo" type="text" maxlength="80" placeholder="取引内容" />
         <p class="form-error" id="form-error" role="alert"></p>
 
         <button class="primary-button submit-button" id="submit-transaction" type="submit">入金を確定する</button>
         <p class="dialog-note">この処理はデモ画面上だけで行われます。</p>
+      </form>
+    </dialog>
+    <dialog class="transaction-dialog" id="account-dialog" aria-labelledby="account-dialog-title">
+      <form id="account-form">
+        <div class="dialog-top">
+          <div class="dialog-icon" aria-hidden="true">＋</div>
+          <button class="icon-button close-button" type="button" id="close-account-dialog" aria-label="閉じる">×</button>
+        </div>
+        <p class="eyebrow">預金口座のお申し込み</p>
+        <h2 id="account-dialog-title">口座を開設する</h2>
+        <p class="dialog-description">学習用データベースにサンプル口座を追加します。</p>
+        <label class="field-label" for="new-account-type">口座種別</label>
+        <select id="new-account-type" required>
+          <option value="1">普通預金（円）</option>
+          <option value="2">定期預金（円）</option>
+          <option value="3">当座預金（円）</option>
+          <option value="4">外貨預金（米ドル）</option>
+        </select>
+        <p class="form-error" id="account-form-error" role="alert"></p>
+        <button class="primary-button submit-button" type="submit">口座を開設する</button>
+        <p class="dialog-note">本人確認や実際の金融取引は行いません。</p>
       </form>
     </dialog>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>

@@ -1,97 +1,126 @@
-const STORAGE_KEY = "mizu-bank-demo-v1";
-
-const initialState = {
-  accounts: [
-    { id: "ordinary", type: "普通預金", branch: "青山支店", number: "1048291", balance: 1284500, rate: "年 0.10%" },
-    { id: "savings", type: "定期預金", branch: "青山支店", number: "2093716", balance: 800000, rate: "年 0.30%" },
-  ],
-  transactions: [
-    { id: "seed-1", accountId: "ordinary", title: "給与振込", detail: "お給料", type: "deposit", amount: 320000, date: offsetDate(-1, 9, 12) },
-    { id: "seed-2", accountId: "ordinary", title: "スーパーマーケット", detail: "Visaデビット", type: "withdrawal", amount: 6480, date: offsetDate(-1, 16, 42) },
-    { id: "seed-3", accountId: "ordinary", title: "電気料金", detail: "口座振替", type: "withdrawal", amount: 8240, date: offsetDate(-3, 10, 5) },
-    { id: "seed-4", accountId: "savings", title: "定期預金預入", detail: "口座振替", type: "deposit", amount: 100000, date: offsetDate(-5, 14, 20) },
-  ],
+const ACCOUNT_TYPES = {
+  "1": "普通預金",
+  "2": "定期預金",
+  "3": "当座預金",
+  "4": "外貨預金",
 };
 
-function offsetDate(days, hours, minutes) {
-  const date = new Date();
-  date.setDate(date.getDate() + days);
-  date.setHours(hours, minutes, 0, 0);
-  return date.toISOString();
-}
-
-function loadState() {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (!saved) return structuredClone(initialState);
-    const state = JSON.parse(saved);
-    if (!Array.isArray(state.accounts) || !Array.isArray(state.transactions)) throw new Error("保存データの形式が正しくありません");
-    return state;
-  } catch (error) {
-    console.error("口座データを読み込めませんでした:", error);
-    return structuredClone(initialState);
-  }
-}
-
-let state = loadState();
-let activeAccountId = state.accounts[0]?.id ?? null;
-let transactionType = "deposit";
-let toastTimer;
-
 const yen = new Intl.NumberFormat("ja-JP", { style: "currency", currency: "JPY", maximumFractionDigits: 0 });
+const usd = new Intl.NumberFormat("ja-JP", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
 const shortDate = new Intl.DateTimeFormat("ja-JP", { month: "numeric", day: "numeric" });
 const accountList = document.querySelector("#account-list");
 const transactionList = document.querySelector("#transaction-list");
 const accountFilter = document.querySelector("#account-filter");
 const transactionAccount = document.querySelector("#transaction-account");
-const dialog = document.querySelector("#transaction-dialog");
-const form = document.querySelector("#transaction-form");
+const transferTarget = document.querySelector("#transfer-target");
+const transferTargetGroup = document.querySelector("#transfer-target-group");
+const transactionDialog = document.querySelector("#transaction-dialog");
+const transactionForm = document.querySelector("#transaction-form");
 const amountInput = document.querySelector("#transaction-amount");
+const transactionMemo = document.querySelector("#transaction-memo");
 const errorMessage = document.querySelector("#form-error");
+const accountDialog = document.querySelector("#account-dialog");
+const accountForm = document.querySelector("#account-form");
+let dashboard;
+let activeAccountId = null;
+let transactionType = "deposit";
+let pendingTransactionKey = null;
+let toastTimer;
 
-function saveState() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+function formatMoney(amount, currency) {
+  return (currency === "USD" ? usd : yen).format(amount);
 }
 
-function getAccount(accountId) {
-  return state.accounts.find((account) => account.id === accountId);
+async function api(url, options = {}) {
+  let response;
+  try {
+    response = await fetch(url, {
+      ...options,
+      headers: { "Content-Type": "application/json", ...options.headers },
+    });
+  } catch (error) {
+    throw new Error("デモサーバーに接続できません。node server.js を起動して再読み込みしてください。", { cause: error });
+  }
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || `リクエストに失敗しました（${response.status}）。`);
+  return result;
+}
+
+async function loadDashboard() {
+  dashboard = await api("/api/dashboard");
+  if (!activeAccountId || !dashboard.accounts.some((account) => account.id === activeAccountId)) {
+    activeAccountId = dashboard.accounts[0]?.id ?? null;
+  }
+  render();
+}
+
+function escapeHtml(value) {
+  const element = document.createElement("span");
+  element.textContent = String(value ?? "");
+  return element.innerHTML;
 }
 
 function renderSummary() {
-  const total = state.accounts.reduce((sum, account) => sum + account.balance, 0);
-  const now = new Date();
-  const monthlyDeposits = state.transactions
-    .filter((item) => item.type === "deposit")
-    .filter((item) => {
-      const date = new Date(item.date);
-      return date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear();
-    })
-    .reduce((sum, item) => sum + item.amount, 0);
+  const yenAccounts = dashboard.accounts.filter((account) => account.currency === "JPY");
+  const yenTotal = yenAccounts.reduce((sum, account) => sum + account.balance, 0);
+  const usdTotal = dashboard.accounts
+    .filter((account) => account.currency === "USD")
+    .reduce((sum, account) => sum + account.balance, 0);
+  document.querySelector("#total-balance").textContent = yen.format(yenTotal);
+  document.querySelector("#account-count").innerHTML = `${dashboard.accounts.length}<small> 口座</small>`;
+  document.querySelector("#monthly-deposits").textContent = yen.format(dashboard.monthlyDepositsJPY);
+  document.querySelector("#foreign-balance").textContent = usd.format(usdTotal);
+}
 
-  document.querySelector("#total-balance").textContent = yen.format(total);
-  document.querySelector("#account-count").innerHTML = `${state.accounts.length}<small> 口座</small>`;
-  document.querySelector("#monthly-deposits").textContent = yen.format(monthlyDeposits);
+function renderCustomer() {
+  const { customer } = dashboard;
+  const surname = customer.fullName.split(/\s+/)[0];
+  document.querySelector("#welcome-name").textContent = surname;
+  document.querySelector("#profile-name").textContent = customer.fullName;
+  document.querySelector(".avatar").textContent = customer.fullName.charAt(0);
+  document.querySelector("#customer-number").textContent = customer.customerNo;
+  document.querySelector("#customer-full-name").textContent = customer.fullName;
+  document.querySelector("#customer-kana").textContent = customer.kanaName;
+  document.querySelector("#customer-birth").textContent = customer.birthDate;
+  document.querySelector("#customer-postal").textContent = customer.postalCode;
+  document.querySelector("#customer-address").textContent = customer.address;
+  document.querySelector("#customer-phone").textContent = customer.phoneNumber;
+  document.querySelector("#customer-email").textContent = customer.emailAddress;
+}
+
+function fillAccountSelect(select, selectedValue, compatibleCurrency) {
+  select.replaceChildren();
+  const accounts = dashboard.accounts.filter((account) => !compatibleCurrency || account.currency === compatibleCurrency);
+  for (const account of accounts) {
+    const option = document.createElement("option");
+    option.value = account.id;
+    option.textContent = `${account.typeName}（${account.branchNo}・${account.accountNo}）`;
+    select.append(option);
+  }
+  if (accounts.some((account) => account.id === selectedValue)) select.value = selectedValue;
+  else if (accounts[0]) select.value = accounts[0].id;
 }
 
 function renderAccounts() {
   accountList.replaceChildren();
-  for (const account of state.accounts) {
+  for (const account of dashboard.accounts) {
     const card = document.createElement("button");
     card.type = "button";
     card.className = `account-card${account.id === activeAccountId ? " selected" : ""}`;
     card.setAttribute("aria-pressed", String(account.id === activeAccountId));
-    card.setAttribute("aria-label", `${account.type}、残高 ${yen.format(account.balance)}。クリックして取引履歴を絞り込む`);
-    const iconClass = account.type === "定期預金" ? "account-icon term" : "account-icon";
+    card.setAttribute("aria-label", `${account.typeName}、残高 ${formatMoney(account.balance, account.currency)}。クリックして取引履歴を絞り込む`);
+    const rate = `${(account.annualRate * 100).toFixed(2)}%`;
+    const icon = account.currency === "USD" ? "$" : account.accountType === "2" ? "◷" : "¥";
     card.innerHTML = `
       <div class="account-top">
         <div class="account-kind">
-          <span class="${iconClass}" aria-hidden="true">${account.type === "定期預金" ? "◷" : "¥"}</span>
-          <div><p class="account-type">${account.type}</p><p class="account-branch">${account.branch}</p></div>
+          <span class="account-icon${account.accountType === "2" ? " term" : ""}" aria-hidden="true">${icon}</span>
+          <div><p class="account-type">${escapeHtml(account.typeName)}</p><p class="account-branch">${escapeHtml(account.branchNo)} 支店・${escapeHtml(account.currency)}</p></div>
         </div>
-        <span class="account-status">有効</span>
+        <span class="account-status">${account.status === "active" ? "有効" : escapeHtml(account.status)}</span>
       </div>
-      <p class="account-balance">${yen.format(account.balance)}</p>
-      <div class="account-bottom"><span class="account-number">•••• ${account.number.slice(-4)}</span><span>${account.rate}</span></div>`;
+      <p class="account-balance">${formatMoney(account.balance, account.currency)}</p>
+      <div class="account-bottom"><span class="account-number">${escapeHtml(account.accountNo)} ・科目 ${escapeHtml(account.accountType)}</span><span>年 ${rate}</span></div>`;
     card.addEventListener("click", () => {
       activeAccountId = activeAccountId === account.id ? null : account.id;
       accountFilter.value = activeAccountId ?? "all";
@@ -103,136 +132,212 @@ function renderAccounts() {
 }
 
 function renderAccountOptions() {
-  for (const account of state.accounts) {
+  const selectedFilter = accountFilter.value;
+  accountFilter.replaceChildren();
+  const allOption = document.createElement("option");
+  allOption.value = "all";
+  allOption.textContent = "すべての口座";
+  accountFilter.append(allOption);
+  for (const account of dashboard.accounts) {
     const option = document.createElement("option");
     option.value = account.id;
-    option.textContent = `${account.type}（${account.branch}・${account.number}）`;
-    transactionAccount.append(option);
-
-    const filterOption = option.cloneNode(true);
-    accountFilter.append(filterOption);
+    option.textContent = `${account.typeName}（${account.branchNo}・${account.accountNo}）`;
+    accountFilter.append(option);
   }
+  accountFilter.value = dashboard.accounts.some((account) => account.id === selectedFilter)
+    ? selectedFilter
+    : "all";
+  fillAccountSelect(transactionAccount, transactionAccount.value, null);
 }
 
 function renderTransactions() {
   const selectedId = accountFilter.value;
-  const transactions = [...state.transactions]
+  const transactions = dashboard.transactions
     .filter((item) => selectedId === "all" || item.accountId === selectedId)
     .sort((a, b) => new Date(b.date) - new Date(a.date));
   transactionList.replaceChildren();
   document.querySelector("#empty-state").hidden = transactions.length > 0;
 
   for (const item of transactions) {
-    const account = getAccount(item.accountId);
+    const account = dashboard.accounts.find((entry) => entry.id === item.accountId);
     if (!account) continue;
     const row = document.createElement("div");
     row.className = "transaction-row";
     const time = new Intl.DateTimeFormat("ja-JP", { hour: "2-digit", minute: "2-digit" }).format(new Date(item.date));
-    const sign = item.type === "deposit" ? "+" : "−";
-    const symbol = item.type === "deposit" ? "↓" : "↗";
+    const sign = item.direction === "deposit" ? "+" : "−";
+    const symbol = item.direction === "deposit" ? "↓" : "↗";
+    const typeLabels = {
+      opening: "開始残高",
+      deposit: "入金",
+      withdrawal: "出金",
+      transfer: "口座間振替",
+      interest: "利息",
+    };
+    const title = item.transactionType === "transfer" ? `口座間振替：${item.memo}` : item.memo;
     row.innerHTML = `
       <div class="transaction-description">
-        <span class="transaction-symbol ${item.type}" aria-hidden="true">${symbol}</span>
-        <div><div class="transaction-title">${escapeHtml(item.title)}</div><div class="transaction-subtitle">${escapeHtml(item.detail)}</div></div>
+        <span class="transaction-symbol ${item.direction}" aria-hidden="true">${symbol}</span>
+        <div><div class="transaction-title">${escapeHtml(title)}</div><div class="transaction-subtitle">${typeLabels[item.transactionType] || "取引"} ・ ${escapeHtml(item.typeName)}</div></div>
       </div>
-      <span class="transaction-account">${escapeHtml(account.type)}・${escapeHtml(account.branch)}</span>
+      <span class="transaction-account">${escapeHtml(item.typeName)}・${escapeHtml(item.branchNo)}</span>
       <span class="transaction-date">${shortDate.format(new Date(item.date))} <span class="transaction-time">${time}</span></span>
-      <span class="transaction-amount ${item.type}">${sign}${yen.format(item.amount)}</span>`;
+      <span class="transaction-amount ${item.direction}">${sign}${formatMoney(item.amount, account.currency)}</span>
+      <span class="transaction-balance">${formatMoney(item.balanceAfter, account.currency)}</span>`;
     transactionList.append(row);
   }
 }
 
-function escapeHtml(value) {
-  const element = document.createElement("span");
-  element.textContent = String(value);
-  return element.innerHTML;
-}
-
 function render() {
+  renderCustomer();
   renderSummary();
+  renderAccountOptions();
   renderAccounts();
   renderTransactions();
 }
-
-function openTransaction(type) {
-  transactionType = type;
-  const isDeposit = type === "deposit";
-  document.querySelector("#dialog-title").textContent = isDeposit ? "入金する" : "出金する";
-  document.querySelector("#dialog-description").textContent = isDeposit
-    ? "デモ口座に入金を記録します。"
-    : "デモ口座から出金を記録します。";
-  document.querySelector("#dialog-icon").textContent = isDeposit ? "＋" : "−";
-  document.querySelector("#submit-transaction").textContent = isDeposit ? "入金を確定する" : "出金を確定する";
-  transactionAccount.value = activeAccountId ?? state.accounts[0]?.id ?? "";
-  amountInput.value = "";
-  errorMessage.textContent = "";
-  dialog.showModal();
-  amountInput.focus();
-}
-
-document.querySelector("#open-deposit").addEventListener("click", () => openTransaction("deposit"));
-document.querySelector("#open-withdrawal").addEventListener("click", () => openTransaction("withdrawal"));
-document.querySelector("#close-dialog").addEventListener("click", () => dialog.close());
-dialog.addEventListener("click", (event) => {
-  if (event.target === dialog) dialog.close();
-});
-accountFilter.addEventListener("change", () => {
-  activeAccountId = accountFilter.value === "all" ? null : accountFilter.value;
-  renderAccounts();
-  renderTransactions();
-});
-document.querySelector("#view-accounts").addEventListener("click", () => {
-  document.querySelector("#accounts").scrollIntoView({ behavior: "smooth" });
-});
-document.querySelectorAll('.nav-link[href="#overview"], .nav-link[href="#accounts"], .nav-link[href="#transactions"]').forEach((link) => {
-  link.addEventListener("click", () => {
-    document.querySelectorAll(".nav-link").forEach((item) => item.classList.remove("active"));
-    link.classList.add("active");
-  });
-});
-
-form.addEventListener("submit", (event) => {
-  event.preventDefault();
-  const account = getAccount(transactionAccount.value);
-  const amount = Number(amountInput.value);
-  if (!account) {
-    errorMessage.textContent = "口座を選択してください。";
-    return;
-  }
-  if (!Number.isSafeInteger(amount) || amount <= 0) {
-    errorMessage.textContent = "1円以上の金額を入力してください。";
-    return;
-  }
-  if (transactionType === "withdrawal" && amount > account.balance) {
-    errorMessage.textContent = "残高が不足しています。金額を確認してください。";
-    return;
-  }
-
-  account.balance += transactionType === "deposit" ? amount : -amount;
-  state.transactions.push({
-    id: crypto.randomUUID(),
-    accountId: account.id,
-    title: transactionType === "deposit" ? "デモ入金" : "デモ出金",
-    detail: "アプリ内の操作",
-    type: transactionType,
-    amount,
-    date: new Date().toISOString(),
-  });
-  saveState();
-  activeAccountId = account.id;
-  accountFilter.value = account.id;
-  render();
-  dialog.close();
-  showToast(`${yen.format(amount)}を${transactionType === "deposit" ? "入金" : "出金"}しました`);
-});
 
 function showToast(message) {
   const toast = document.querySelector("#toast");
   toast.textContent = message;
   toast.classList.add("show");
   window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => toast.classList.remove("show"), 2800);
+  toastTimer = window.setTimeout(() => toast.classList.remove("show"), 3200);
 }
 
-renderAccountOptions();
-render();
+function openTransaction(type) {
+  transactionType = type;
+  pendingTransactionKey = crypto.randomUUID();
+  const isDeposit = type === "deposit";
+  const isTransfer = type === "transfer";
+  document.querySelector("#dialog-title").textContent = isDeposit ? "入金する" : isTransfer ? "口座間振替" : "出金する";
+  document.querySelector("#source-account-label").textContent = isTransfer ? "振替元の口座" : "入出金する口座";
+  document.querySelector("#dialog-description").textContent = isTransfer
+    ? "同一通貨のご本人名義口座間で振替します。"
+    : "デモデータベースの口座残高と取引明細を更新します。";
+  document.querySelector("#dialog-icon").textContent = isDeposit ? "＋" : isTransfer ? "⇄" : "−";
+  document.querySelector("#submit-transaction").textContent = isDeposit ? "入金を確定する" : isTransfer ? "振替を確定する" : "出金を確定する";
+  transactionAccount.value = activeAccountId ?? dashboard.accounts[0]?.id ?? "";
+  transactionMemo.value = "";
+  errorMessage.textContent = "";
+  transferTargetGroup.hidden = !isTransfer;
+  updateTransferTargets();
+  transactionDialog.showModal();
+  amountInput.focus();
+}
+
+function updateTransferTargets() {
+  const source = dashboard.accounts.find((account) => account.id === transactionAccount.value);
+  const compatible = dashboard.accounts.filter((account) => source && account.currency === source.currency && account.id !== source.id);
+  fillAccountSelect(transferTarget, transferTarget.value, source?.currency);
+  for (const option of [...transferTarget.options]) {
+    if (option.value === source?.id) option.remove();
+  }
+  if (compatible.length) transferTarget.value = compatible.some((account) => account.id === transferTarget.value)
+    ? transferTarget.value
+    : compatible[0].id;
+}
+
+function invalidatePendingKey() {
+  pendingTransactionKey = crypto.randomUUID();
+}
+
+document.querySelector("#open-deposit").addEventListener("click", () => openTransaction("deposit"));
+document.querySelector("#open-withdrawal").addEventListener("click", () => openTransaction("withdrawal"));
+document.querySelector("#open-transfer").addEventListener("click", () => openTransaction("transfer"));
+document.querySelector("#close-dialog").addEventListener("click", () => transactionDialog.close());
+transactionDialog.addEventListener("click", (event) => {
+  if (event.target === transactionDialog) transactionDialog.close();
+});
+transactionAccount.addEventListener("change", () => {
+  pendingTransactionKey = crypto.randomUUID();
+  updateTransferTargets();
+});
+accountFilter.addEventListener("change", () => {
+  activeAccountId = accountFilter.value === "all" ? null : accountFilter.value;
+  renderAccounts();
+  renderTransactions();
+});
+for (const input of [amountInput, transferTarget, transactionMemo]) {
+  input.addEventListener("input", invalidatePendingKey);
+  input.addEventListener("change", invalidatePendingKey);
+}
+
+transactionForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  errorMessage.textContent = "";
+  const request = {
+    type: transactionType,
+    fromAccountId: transactionAccount.value,
+    toAccountId: transactionType === "transfer" ? transferTarget.value : undefined,
+    amount: Number(amountInput.value),
+    memo: transactionMemo.value.trim(),
+    idempotencyKey: pendingTransactionKey,
+  };
+  try {
+    await api("/api/transactions", { method: "POST", body: JSON.stringify(request) });
+    const sourceAccount = dashboard.accounts.find((account) => account.id === request.fromAccountId);
+    await loadDashboard();
+    transactionDialog.close();
+    showToast(request.type === "transfer" ? "口座間振替を記録しました。" : `${formatMoney(request.amount, sourceAccount.currency)}の取引を記録しました。`);
+  } catch (error) {
+    errorMessage.textContent = error.message;
+  }
+});
+
+document.querySelector("#open-account").addEventListener("click", () => {
+  document.querySelector("#account-form-error").textContent = "";
+  accountDialog.showModal();
+});
+document.querySelector("#close-account-dialog").addEventListener("click", () => accountDialog.close());
+accountDialog.addEventListener("click", (event) => {
+  if (event.target === accountDialog) accountDialog.close();
+});
+accountForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const error = document.querySelector("#account-form-error");
+  error.textContent = "";
+  try {
+    const result = await api("/api/accounts", {
+      method: "POST",
+      body: JSON.stringify({ accountType: document.querySelector("#new-account-type").value }),
+    });
+    await loadDashboard();
+    activeAccountId = result.id;
+    render();
+    accountDialog.close();
+    showToast(`口座番号 ${result.accountNo} を開設しました。`);
+  } catch (requestError) {
+    error.textContent = requestError.message;
+  }
+});
+
+document.querySelector("#run-batch").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const result = await api("/api/batch/close", {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+    await loadDashboard();
+    showToast(`${result.businessDate} の日次締めを完了しました（${result.processedAccounts}口座）。`);
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+document.querySelector("#view-accounts").addEventListener("click", () => {
+  document.querySelector("#accounts").scrollIntoView({ behavior: "smooth" });
+});
+document.querySelectorAll(".nav-link").forEach((link) => {
+  link.addEventListener("click", () => {
+    document.querySelectorAll(".nav-link").forEach((item) => item.classList.remove("active"));
+    link.classList.add("active");
+  });
+});
+
+loadDashboard().catch((error) => {
+  document.querySelector("#total-balance").textContent = "—";
+  showToast(error.message);
+});
